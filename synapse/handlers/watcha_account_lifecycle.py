@@ -2,6 +2,7 @@ import logging
 from typing import Optional, TYPE_CHECKING
 
 from synapse.api.errors import HttpResponseException, NextcloudError
+from synapse.types import UserID
 from synapse.util.watcha import ActionStatus, build_log_message
 
 if TYPE_CHECKING:
@@ -69,6 +70,91 @@ class AccountLifecycleHandler:
                 log_vars={"user_id": user_id, "locked": locked},
             )
         )
+
+    async def set_account_admin(self, user_id: str, admin: bool) -> None:
+        """Promote or demote an administrator, in the three systems at once.
+
+        The status was carried to Keycloak and Nextcloud only when the account
+        was created: changing it later in the console left the `/admin` group
+        of Keycloak and the `admin` group of Nextcloud as they were.
+
+        Nextcloud has to be told directly. Its OIDC login copies only the
+        `partner` group from Keycloak, so the `/admin` group never reaches it.
+
+        The external accounts are done first, as for the lock: if one of them
+        refuses, Synapse keeps the previous status and the administrator can
+        retry, rather than seeing a role that holds in one system only.
+        """
+        await self._set_keycloak_admin(user_id, admin)
+        await self._set_nextcloud_admin(user_id, admin)
+
+        await self.store.set_server_admin(UserID.from_string(user_id), admin)
+
+        logger.info(
+            build_log_message(
+                action="promote account" if admin else "demote account",
+                status=ActionStatus.SUCCESS,
+                log_vars={"user_id": user_id, "admin": admin},
+            )
+        )
+
+    async def _set_keycloak_admin(self, user_id: str, admin: bool) -> None:
+        if not self.config.watcha.managed_idp:
+            return
+
+        keycloak_id = await self._get_keycloak_id(user_id)
+        if keycloak_id is None:
+            logger.info(
+                build_log_message(
+                    action="skip Keycloak, no external identity",
+                    status=ActionStatus.SUCCESS,
+                    log_vars={"user_id": user_id},
+                )
+            )
+            return
+
+        await self.keycloak_client.set_user_in_group(keycloak_id, "/admin", admin)
+
+    async def _set_nextcloud_admin(self, user_id: str, admin: bool) -> None:
+        if not (
+            self.config.watcha.managed_idp
+            and self.config.watcha.nextcloud_integration
+        ):
+            return
+
+        nextcloud_username = await self.store.get_username(user_id)
+        if not nextcloud_username:
+            logger.info(
+                build_log_message(
+                    action="skip Nextcloud, no account mapped",
+                    status=ActionStatus.SUCCESS,
+                    log_vars={"user_id": user_id},
+                )
+            )
+            return
+
+        try:
+            if admin:
+                await self.nextcloud_client.add_user_to_group(
+                    nextcloud_username, "admin"
+                )
+            else:
+                await self.nextcloud_client.remove_user_from_group(
+                    nextcloud_username, "admin"
+                )
+        except NextcloudError as error:
+            # 103 : pas encore de compte Nextcloud. Il naît à la première
+            # connexion, et la déclaration du connecteur pose alors le groupe
+            # d'un administrateur (`watcha_registration`). Rien à faire ici.
+            if error.code != 103:
+                raise
+            logger.warning(
+                build_log_message(
+                    action="no Nextcloud account yet, admin group left as is",
+                    status=ActionStatus.SUCCESS,
+                    log_vars={"nextcloud_username": nextcloud_username},
+                )
+            )
 
     async def delete_external_accounts(self, user_id: str) -> None:
         """Delete the Keycloak and Nextcloud accounts bound to a user.

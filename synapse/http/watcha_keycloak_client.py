@@ -106,12 +106,23 @@ class KeycloakClient(SimpleHttpClient):
                 }
             )
 
-        if is_admin:
-            user["groups"] = ["/admin"]
-
+        # watcha!
+        # if is_admin:
+        #     user["groups"] = ["/admin"]
+        #
+        # if is_partner:
+        #     user["groups"] = ["/partner"]
+        # !watcha
         # watcha+
+        # Une liste, pas une affectation par statut : le statut partenaire
+        # écrasait le groupe `/admin` d'un compte qui portait les deux.
+        groups = []
+        if is_admin:
+            groups.append("/admin")
         if is_partner:
-            user["groups"] = ["/partner"]
+            groups.append("/partner")
+        if groups:
+            user["groups"] = groups
         # +watcha
 
         try:
@@ -150,6 +161,73 @@ class KeycloakClient(SimpleHttpClient):
                 log_vars={"user_id": user_id, "enabled": enabled},
             )
         )
+
+    # watcha+
+    async def set_user_in_group(
+        self, user_id: str, group_path: str, member: bool
+    ) -> bool:
+        """Add a user to a group, or take them out of it.
+
+        Both calls are idempotent on Keycloak's side: joining a group the user
+        is already in, or leaving one they are not in, answers 204 too.
+
+        Args:
+            user_id: the Keycloak user id
+            group_path: the group path, e.g. `/admin`
+            member: True to add the user to the group, False to remove them
+
+        Returns:
+            False if the realm has no such group, True otherwise.
+        """
+        group_id = await self._get_group_id(group_path)
+        if group_id is None:
+            logger.warning(
+                build_log_message(
+                    action="no such Keycloak group",
+                    log_vars={"group_path": group_path, "realm": self.realm_name},
+                )
+            )
+            return False
+
+        uri = self._get_endpoint(
+            "admin/realms/{}/users/{}/groups/{}", self.realm_name, user_id, group_id
+        )
+        headers = await self._get_header()
+        if member:
+            await self.put_json_get_response(uri=uri, json_body={}, headers=headers)
+        else:
+            await self.delete_get_json(uri=uri, headers=headers)
+
+        logger.info(
+            build_log_message(
+                status=ActionStatus.SUCCESS,
+                log_vars={
+                    "user_id": user_id,
+                    "group_path": group_path,
+                    "member": member,
+                },
+            )
+        )
+        return True
+
+    async def _get_group_id(self, group_path: str) -> Optional[str]:
+        """The id of a group from its path, or None if the realm lacks it."""
+        try:
+            group = await self.get_json(
+                uri=self._get_endpoint(
+                    "admin/realms/{}/group-by-path/{}",
+                    self.realm_name,
+                    group_path.lstrip("/"),
+                ),
+                headers=await self._get_header(),
+            )
+        except HttpResponseException as error:
+            if error.code == 404:
+                return None
+            raise
+        return group["id"]
+
+    # +watcha
 
     async def delete_user(self, user_id):
         """Delete an existing user

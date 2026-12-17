@@ -435,7 +435,16 @@ class UserRestServletV2(UserRestServletV2Get):
                             HTTPStatus.BAD_REQUEST, "You may not demote yourself."
                         )
 
-                    await self.store.set_server_admin(target_user, set_admin_to)
+                    # watcha!
+                    # await self.store.set_server_admin(target_user, set_admin_to)
+                    # !watcha
+                    # watcha+
+                    # Le statut vaut pour les trois systèmes : groupe `/admin`
+                    # de Keycloak et groupe `admin` de Nextcloud suivent.
+                    await self.account_lifecycle_handler.set_account_admin(
+                        user_id, set_admin_to
+                    )
+                    # +watcha
 
             if password is not None:
                 new_password_hash = await self.auth_handler.hash(password)
@@ -1082,6 +1091,7 @@ class UserAdminServlet(RestServlet):
         self.store = hs.get_datastores().main
         self.auth = hs.get_auth()
         self.is_mine = hs.is_mine
+        self.account_lifecycle_handler = hs.get_account_lifecycle_handler()  # watcha+
 
     async def on_GET(
         self, request: SynapseRequest, user_id: str
@@ -1124,7 +1134,14 @@ class UserAdminServlet(RestServlet):
         if target_user == auth_user and not set_admin_to:
             raise SynapseError(HTTPStatus.BAD_REQUEST, "You may not demote yourself.")
 
-        await self.store.set_server_admin(target_user, set_admin_to)
+        # watcha!
+        # await self.store.set_server_admin(target_user, set_admin_to)
+        # !watcha
+        # watcha+
+        await self.account_lifecycle_handler.set_account_admin(
+            target_user.to_string(), set_admin_to
+        )
+        # +watcha
 
         return HTTPStatus.OK, {}
 
