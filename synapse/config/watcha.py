@@ -39,6 +39,10 @@ class WatchaConfig(Config):
         self.retention_config_path = None  # watcha+
         self.blocked_extensions_path = None  # watcha+
         # watcha+
+        # Support Zammad : compte client local de l'instance, utilisé par la console.
+        self.zammad_url = None
+        self.zammad_api_token = None
+        self.zammad_group = "Support Watcha"
         # Mapping ville -> domaines email pour le filtre "par ville" du dashboard.
         # Présent uniquement sur l'instance sitiv ; absent => pas de label `ville`.
         self.cities_by_domain = {}
@@ -162,6 +166,10 @@ class WatchaConfig(Config):
             self.nextcloud_url = nextcloud_url
 
         # watcha+
+        self.zammad_url = (watcha_config.get("zammad_url") or "").rstrip("/") or None
+        self.zammad_api_token = watcha_config.get("zammad_api_token")
+        self.zammad_group = watcha_config.get("zammad_group") or self.zammad_group
+
         cities_by_domain = watcha_config.get("cities_by_domain")
         if isinstance(cities_by_domain, dict):
             self.cities_by_domain = cities_by_domain

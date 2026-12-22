@@ -133,6 +133,11 @@ from synapse.rest.admin.watcha_file_type_filter import WatchaFileTypeFilterAdmin
 from synapse.rest.admin.watcha_retention_config import (  # watcha+
     WatchaRetentionConfigAdminServlet,
 )
+from synapse.rest.admin.watcha_support import (  # watcha+
+    WatchaSupportTicketArticlesServlet,
+    WatchaSupportTicketServlet,
+    WatchaSupportTicketsServlet,
+)
 from synapse.rest.admin.watcha_user_audit_log import WatchaUserAuditLogAdminServlet  # watcha+
 from synapse.types import JsonDict, RoomStreamToken, TaskStatus
 from synapse.util import SYNAPSE_VERSION
@@ -358,6 +363,9 @@ def register_servlets(hs: "HomeServer", http_server: HttpServer) -> None:
     BackgroundUpdateStartJobRestServlet(hs).register(http_server)
     ExperimentalFeaturesRestServlet(hs).register(http_server)
     WatchaFileTypeFilterAdminServlet(hs).register(http_server)  # watcha+
+    WatchaSupportTicketsServlet(hs).register(http_server)  # watcha+
+    WatchaSupportTicketServlet(hs).register(http_server)  # watcha+
+    WatchaSupportTicketArticlesServlet(hs).register(http_server)  # watcha+
     WatchaUserAuditLogAdminServlet(hs).register(http_server)  # watcha+
     WatchaRetentionConfigAdminServlet(hs).register(http_server)  # watcha+
     SuspendAccountRestServlet(hs).register(http_server)
