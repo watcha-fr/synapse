@@ -79,7 +79,9 @@ class WatchaSupportTicketsServlet(RestServlet):
         uri = f"{self.url}/api/v1{path}"
         try:
             if method == "GET":
-                return await self.http_client.get_json(uri, headers=self._headers, **kwargs)
+                return await self.http_client.get_json(
+                    uri, headers=self._headers, **kwargs
+                )
             return await self.http_client.post_json_get_json(
                 uri, headers=self._headers, **kwargs
             )
@@ -136,9 +138,13 @@ class WatchaSupportTicketsServlet(RestServlet):
         title = str(body.get("title") or "").strip()
         description = str(body.get("description") or "").strip()
         if not title or not description:
-            raise SynapseError(400, "A title and a description are required", Codes.MISSING_PARAM)
+            raise SynapseError(
+                400, "A title and a description are required", Codes.MISSING_PARAM
+            )
         if len(title) > MAX_TITLE or len(description) > MAX_DESCRIPTION:
-            raise SynapseError(400, "The title or the description is too long", Codes.TOO_LARGE)
+            raise SynapseError(
+                400, "The title or the description is too long", Codes.TOO_LARGE
+            )
 
         user_id = requester.user.to_string()
         emails = [
@@ -147,11 +153,15 @@ class WatchaSupportTicketsServlet(RestServlet):
             if threepid.medium == "email"
         ]
         if not emails:
-            raise SynapseError(409, "This account has no e-mail address", "WATCHA_NO_EMAIL")
+            raise SynapseError(
+                409, "This account has no e-mail address", "WATCHA_NO_EMAIL"
+            )
 
         customer_id = None
         for email in emails:
-            users = await self._call("GET", "/users/search", args={"query": email, "limit": "10"})
+            users = await self._call(
+                "GET", "/users/search", args={"query": email, "limit": "10"}
+            )
             for user in users or []:
                 if (user.get("email") or "").lower() == email:
                     customer_id = user["id"]
@@ -190,7 +200,11 @@ class WatchaSupportTicketsServlet(RestServlet):
             },
         )
         logger.info("Support ticket %s created for %s", ticket.get("number"), user_id)
-        return 200, {"id": ticket.get("id"), "number": ticket.get("number"), "url": self.url}
+        return 200, {
+            "id": ticket.get("id"),
+            "number": ticket.get("number"),
+            "url": self.url,
+        }
 
 
 # +watcha

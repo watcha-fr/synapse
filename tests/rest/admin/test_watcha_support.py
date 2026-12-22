@@ -31,10 +31,24 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
     def make_homeserver(self, reactor: MemoryReactor, clock: Clock) -> HomeServer:
         self.http = Mock()
         self.http.get_json = AsyncMock(side_effect=self._zammad_get)
-        self.http.post_json_get_json = AsyncMock(return_value={"id": 7, "number": "13010"})
+        self.http.post_json_get_json = AsyncMock(
+            return_value={"id": 7, "number": "13010"}
+        )
         self.tickets = [
-            {"id": 1, "number": "13001", "title": "A", "state": "open", "organization_id": 3},
-            {"id": 2, "number": "13002", "title": "B", "state": "new", "organization_id": 4},
+            {
+                "id": 1,
+                "number": "13001",
+                "title": "A",
+                "state": "open",
+                "organization_id": 3,
+            },
+            {
+                "id": 2,
+                "number": "13002",
+                "title": "B",
+                "state": "new",
+                "organization_id": 4,
+            },
         ]
         self.zammad_users = [{"id": 42, "email": "Admin@Example.com"}]
         return self.setup_test_homeserver(proxied_http_client=self.http)
@@ -42,7 +56,10 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
     async def _zammad_get(self, uri: str, args: dict, headers: dict) -> Any:
         assert headers[b"Authorization"] == [b"Token token=secret"]
         if uri.endswith("/organizations/search"):
-            return [{"id": 9, "name": "Instance du voisin"}, {"id": 3, "name": "Instance"}]
+            return [
+                {"id": 9, "name": "Instance du voisin"},
+                {"id": 3, "name": "Instance"},
+            ]
         if uri.endswith("/tickets/search"):
             return self.tickets
         if uri.endswith("/users/search"):
