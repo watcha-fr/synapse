@@ -110,6 +110,7 @@ class AdminHandler:
             "admin": user_info.is_admin,
             "deactivated": user_info.is_deactivated,
             "locked": user_info.locked,
+            "is_partner": user_info.is_partner,  # watcha+
             "shadow_banned": user_info.is_shadow_banned,
             "creation_ts": user_info.creation_ts,
             "appservice_id": user_info.appservice_id,

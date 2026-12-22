@@ -118,6 +118,7 @@ class UserPaginateResponse:
     erased: bool
     last_seen_ts: int
     locked: bool
+    is_partner: bool = False  # watcha+
 
 
 class DataStore(
@@ -330,7 +331,8 @@ class DataStore(
                 SELECT name, user_type, is_guest, admin, deactivated, shadow_banned,
                 displayname, avatar_url, creation_ts * 1000 as creation_ts, approved,
                 eu.user_id is not null as erased,
-                COALESCE(lsd.last_seen_ts, lsi.last_seen_ts) as last_seen_ts, locked
+                COALESCE(lsd.last_seen_ts, lsi.last_seen_ts) as last_seen_ts, locked,
+                u.is_partner
                 {sql_base}
                 ORDER BY {order_by_column} {order}, u.name ASC
                 LIMIT ? OFFSET ?
@@ -352,6 +354,7 @@ class DataStore(
                     erased=bool(row[10]),
                     last_seen_ts=row[11],
                     locked=bool(row[12]),
+                    is_partner=bool(row[13]),  # watcha+
                 )
                 for row in txn
             ]

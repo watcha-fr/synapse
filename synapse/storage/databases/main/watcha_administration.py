@@ -347,7 +347,7 @@ class AdministrationStore(SQLBaseStore):
                     FROM user_ips
                     GROUP BY user_ips.user_id
                 ) AS users_last_seen ON users_last_seen.user_id = users.name
-                LEFT JOIN profiles ON users.name LIKE '@' || profiles.user_id || ':%'
+                LEFT JOIN profiles ON profiles.full_user_id = users.name
                 WHERE users.deactivated = 0
                 GROUP BY 
                     users.name, 
