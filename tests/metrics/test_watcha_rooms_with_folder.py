@@ -6,7 +6,6 @@ from twisted.internet.testing import MemoryReactor
 from synapse.metrics.common_usage_metrics import nextcloud_group_shares_gauge
 from synapse.rest import admin
 from synapse.rest.client import login, room
-
 from synapse.server import HomeServer
 from synapse.util.clock import Clock
 
@@ -14,7 +13,12 @@ from tests import unittest
 
 
 class RoomsWithFolderMetricTestCase(unittest.HomeserverTestCase):
-    servlets = [admin.register_servlets, login.register_servlets, room.register_servlets]
+    servlets = [
+        admin.register_servlets,
+        login.register_servlets,
+        room.register_servlets,
+    ]
+
     def prepare(self, reactor: MemoryReactor, clock: Clock, hs: HomeServer) -> None:
         self.store = hs.get_datastores().main
         self.manager = hs.get_common_usage_metrics_manager()
@@ -33,7 +37,6 @@ class RoomsWithFolderMetricTestCase(unittest.HomeserverTestCase):
         self.get_success(self.store.delete_share("!b:test"))
         metrics = self.get_success(self.manager.get_metrics())
         self.assertEqual(metrics.rooms_with_folder, 1)
-
 
     def test_purging_a_room_forgets_its_folder(self) -> None:
         user = self.register_user("owner", "pass")
