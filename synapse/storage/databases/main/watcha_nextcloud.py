@@ -48,6 +48,18 @@ class NextcloudStore(SQLBaseStore):
             desc="delete_nextcloud_share",
         )
 
+    async def count_rooms_with_folder(self) -> int:
+        """Count the rooms bound to a Nextcloud folder (one group share each)."""
+
+        def _count_rooms_with_folder_txn(txn: LoggingTransaction) -> int:
+            txn.execute("SELECT COUNT(*) FROM watcha_nextcloud_shares")
+            row = txn.fetchone()
+            return row[0] if row else 0
+
+        return await self.db_pool.runInteraction(
+            "count_rooms_with_folder", _count_rooms_with_folder_txn
+        )
+
     async def get_user_id_by_nextcloud_username(self, nextcloud_username: str):
         """Look up a Matrix user by their Nextcloud name.
 

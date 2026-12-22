@@ -73,6 +73,11 @@ spaces_private_gauge = Gauge(
 jitsi_calls_gauge = Gauge(
     "synapse_jitsi_calls", "Nombre d'appels Jitsi", labelnames=[SERVER_NAME_LABEL]
 )
+rooms_with_folder_gauge = Gauge(
+    "synapse_rooms_with_folder",
+    "Nombre de salons liés à un dossier Nextcloud",
+    labelnames=[SERVER_NAME_LABEL],
+)
 ios_users_gauge = Gauge(
     "synapse_ios_users", "Nombre d'utilisateurs iOS", labelnames=[SERVER_NAME_LABEL]
 )
@@ -132,6 +137,7 @@ class CommonUsageMetrics:
     android_users: int
     web_users: int
     up_sygnal: int
+    rooms_with_folder: int = 0
     # +watcha
 
 
@@ -193,6 +199,7 @@ class CommonUsageMetricsManager:
         user_web = r30v2_results.get("web", 0)
         calls_jitsi = await self._store.count_jitsi_calls()
         sygnal_up = 1 if time.time() - metrics.last_sygnal_ping_time <= 600 else 0
+        rooms_with_folder = await self._store.count_rooms_with_folder()
         # +watcha
 
         return CommonUsageMetrics(
@@ -211,6 +218,7 @@ class CommonUsageMetricsManager:
             android_users=user_android,
             web_users=user_web,
             up_sygnal=sygnal_up,
+            rooms_with_folder=rooms_with_folder,
             # +watcha
         )
 
@@ -236,6 +244,7 @@ class CommonUsageMetricsManager:
         android_users_gauge.labels(**labels).set(float(metrics.android_users))
         web_users_gauge.labels(**labels).set(float(metrics.web_users))
         sygnal_up_gauge.labels(**labels).set(float(metrics.up_sygnal))
+        rooms_with_folder_gauge.labels(**labels).set(float(metrics.rooms_with_folder))
 
         await self._update_city_gauges()
         # +watcha
