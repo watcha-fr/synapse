@@ -92,7 +92,9 @@ class _ZammadServlet(RestServlet):
                 uri, headers=headers, **kwargs
             )
         except HttpResponseException as e:
-            if e.code in (403, 404) and path.startswith(("/tickets/", "/ticket_articles/")):
+            if e.code in (403, 404) and path.startswith(
+                ("/tickets/", "/ticket_articles/")
+            ):
                 raise NotFoundError("Unknown ticket")
             logger.warning("Zammad answered %s on %s %s", e.code, method, path)
             raise SynapseError(502, "Zammad refused the request", Codes.UNKNOWN)
@@ -176,9 +178,7 @@ class WatchaSupportTicketServlet(_ZammadServlet):
         return 200, {
             "url": self.url,
             "ticket": _ticket(ticket),
-            "articles": [
-                _article(a) for a in articles or [] if not a.get("internal")
-            ],
+            "articles": [_article(a) for a in articles or [] if not a.get("internal")],
         }
 
     async def on_PUT(
@@ -187,7 +187,9 @@ class WatchaSupportTicketServlet(_ZammadServlet):
         await self._check(request)
         state = parse_json_object_from_request(request).get("state")
         if state not in STATES:
-            raise SynapseError(400, "'state' must be open or closed", Codes.INVALID_PARAM)
+            raise SynapseError(
+                400, "'state' must be open or closed", Codes.INVALID_PARAM
+            )
         await self._get_ticket(ticket_id)
         ticket = await self._set_state(ticket_id, state)
         return 200, {"ticket": _ticket(ticket)}
@@ -200,9 +202,7 @@ class WatchaSupportTicketArticlesServlet(_ZammadServlet):
     Une réponse rouvre le ticket s'il était clos.
     """
 
-    PATTERNS = admin_patterns(
-        "/watcha_support_tickets/(?P<ticket_id>[0-9]+)/articles$"
-    )
+    PATTERNS = admin_patterns("/watcha_support_tickets/(?P<ticket_id>[0-9]+)/articles$")
 
     async def on_POST(
         self, request: SynapseRequest, ticket_id: str

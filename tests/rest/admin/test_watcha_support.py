@@ -78,7 +78,9 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
             ("PUT", URL + "/7", {"state": "closed"}),
             ("POST", URL + "/7/articles", {"body": "b"}),
         ):
-            channel = self.make_request(method, path, body, access_token=self.user_tok)
+            channel = self.make_request(
+                method, path, body or b"", access_token=self.user_tok
+            )
             self.assertEqual(channel.code, 403, path)
         self.http.get_json.assert_not_called()
         self.http.post_json_get_json.assert_not_called()
@@ -113,7 +115,9 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         self.assertEqual([a["id"] for a in articles], [1, 3])
         self.assertIsNone(articles[0]["from"])
         self.assertEqual(articles[1]["from"], "Jeanne")
-        self.assertEqual(articles[1]["attachments"], [{"filename": "a.png", "size": "12"}])
+        self.assertEqual(
+            articles[1]["attachments"], [{"filename": "a.png", "size": "12"}]
+        )
 
     def test_unknown_ticket_is_not_found(self) -> None:
         channel = self.make_request("GET", URL + "/8", access_token=self.admin_tok)

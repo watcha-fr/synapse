@@ -130,13 +130,13 @@ from synapse.rest.admin.users import (
     WhoisRestServlet,
 )
 from synapse.rest.admin.watcha_file_type_filter import WatchaFileTypeFilterAdminServlet  # watcha+
+from synapse.rest.admin.watcha_retention_config import (  # watcha+
+    WatchaRetentionConfigAdminServlet,
+)
 from synapse.rest.admin.watcha_support import (  # watcha+
     WatchaSupportTicketArticlesServlet,
     WatchaSupportTicketServlet,
     WatchaSupportTicketsServlet,
-)
-from synapse.rest.admin.watcha_retention_config import (  # watcha+
-    WatchaRetentionConfigAdminServlet,
 )
 from synapse.rest.admin.watcha_user_audit_log import WatchaUserAuditLogAdminServlet  # watcha+
 from synapse.types import JsonDict, RoomStreamToken, TaskStatus
