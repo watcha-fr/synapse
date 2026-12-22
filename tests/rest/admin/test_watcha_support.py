@@ -21,11 +21,7 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
 
     def default_config(self) -> dict[str, Any]:
         config = super().default_config()
-        config["watcha"] = {
-            "zammad_url": ZAMMAD + "/",
-            "zammad_api_token": "secret",
-            "zammad_organization": "Instance",
-        }
+        config["watcha"] = {"zammad_url": ZAMMAD + "/", "zammad_api_token": "secret"}
         return config
 
     def make_homeserver(self, reactor: MemoryReactor, clock: Clock) -> HomeServer:
@@ -34,97 +30,128 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         self.http.post_json_get_json = AsyncMock(
             return_value={"id": 7, "number": "13010"}
         )
-        self.tickets = [
-            {
-                "id": 1,
-                "number": "13001",
-                "title": "A",
-                "state": "open",
-                "organization_id": 3,
-            },
-            {
-                "id": 2,
-                "number": "13002",
-                "title": "B",
-                "state": "new",
-                "organization_id": 4,
-            },
-        ]
-        self.zammad_users = [{"id": 42, "email": "Admin@Example.com"}]
+        self.http.put_json = AsyncMock(
+            side_effect=lambda uri, json_body, headers: {"id": 7, **json_body}
+        )
+        self.state = "open"
         return self.setup_test_homeserver(proxied_http_client=self.http)
 
     async def _zammad_get(self, uri: str, args: dict, headers: dict) -> Any:
         assert headers[b"Authorization"] == [b"Token token=secret"]
-        if uri.endswith("/organizations/search"):
+        if uri == f"{ZAMMAD}/api/v1/tickets":
+            return [{"id": 7, "number": "13007", "title": "A", "owner": "agent"}]
+        if uri == f"{ZAMMAD}/api/v1/tickets/7":
+            return {"id": 7, "number": "13007", "state": self.state}
+        if uri == f"{ZAMMAD}/api/v1/ticket_articles/by_ticket/7":
             return [
-                {"id": 9, "name": "Instance du voisin"},
-                {"id": 3, "name": "Instance"},
+                {"id": 1, "sender": "Customer", "from": "Watchatest", "body": "Q"},
+                {"id": 2, "sender": "Agent", "from": "Jeanne", "internal": True},
+                {
+                    "id": 3,
+                    "sender": "Agent",
+                    "from": "Jeanne",
+                    "body": "<p>R</p>",
+                    "content_type": "text/html",
+                    "attachments": [{"filename": "a.png", "size": "12", "id": 5}],
+                },
             ]
-        if uri.endswith("/tickets/search"):
-            return self.tickets
-        if uri.endswith("/users/search"):
-            return self.zammad_users
-        raise AssertionError(uri)
+        raise HttpResponseException(403, "Forbidden", b"")
 
     def prepare(self, reactor: MemoryReactor, clock: Clock, hs: HomeServer) -> None:
-        self.admin = self.register_user("admin", "pass", admin=True)
+        self.register_user("admin", "pass", admin=True)
         self.admin_tok = self.login("admin", "pass")
-        self.user = self.register_user("user", "pass")
+        self.register_user("user", "pass")
         self.user_tok = self.login("user", "pass")
-        self.get_success(
-            hs.get_datastores().main.user_add_threepid(
-                self.admin, "email", "admin@example.com", 0, 0
-            )
-        )
 
-    def test_lists_the_instance_tickets_only(self) -> None:
+    def test_lists_the_tickets(self) -> None:
         channel = self.make_request("GET", URL, access_token=self.admin_tok)
         self.assertEqual(channel.code, 200, channel.json_body)
         self.assertEqual(channel.json_body["url"], ZAMMAD)
-        self.assertEqual([t["number"] for t in channel.json_body["tickets"]], ["13001"])
-        args = self.http.get_json.call_args_list[-1].kwargs["args"]
-        self.assertEqual(args["condition[ticket.organization_id][value]"], "3")
-        self.assertNotIn("organization_id", channel.json_body["tickets"][0])
+        self.assertEqual(channel.json_body["tickets"][0]["number"], "13007")
+        self.assertNotIn("owner", channel.json_body["tickets"][0])
 
     def test_refuses_non_admins(self) -> None:
-        channel = self.make_request("GET", URL, access_token=self.user_tok)
-        self.assertEqual(channel.code, 403)
-        channel = self.make_request(
-            "POST", URL, {"title": "t", "description": "d"}, access_token=self.user_tok
-        )
-        self.assertEqual(channel.code, 403)
+        for method, path, body in (
+            ("GET", URL, None),
+            ("POST", URL, {"title": "t", "body": "b"}),
+            ("GET", URL + "/7", None),
+            ("PUT", URL + "/7", {"state": "closed"}),
+            ("POST", URL + "/7/articles", {"body": "b"}),
+        ):
+            channel = self.make_request(method, path, body, access_token=self.user_tok)
+            self.assertEqual(channel.code, 403, path)
         self.http.get_json.assert_not_called()
         self.http.post_json_get_json.assert_not_called()
+        self.http.put_json.assert_not_called()
 
-    def test_creates_the_ticket_for_the_signed_in_admin(self) -> None:
+    def test_creates_a_ticket(self) -> None:
         channel = self.make_request(
             "POST",
             URL,
-            {"title": " Panne ", "description": "Rien ne marche", "customer_id": 1},
+            {"title": " Panne ", "body": "Rien ne marche", "customer_id": 1},
             access_token=self.admin_tok,
         )
         self.assertEqual(channel.code, 200, channel.json_body)
         self.assertEqual(channel.json_body["number"], "13010")
         sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
         self.assertEqual(sent["title"], "Panne")
-        self.assertEqual(sent["customer_id"], 42)
-        self.assertEqual(sent["organization_id"], 3)
         self.assertEqual(sent["group"], "Support Watcha")
-        self.assertIn("Rien ne marche", sent["article"]["body"])
-        self.assertIn(self.admin, sent["article"]["body"])
+        self.assertNotIn("customer_id", sent)
+        self.assertEqual(sent["article"]["body"], "Rien ne marche")
+        self.assertFalse(sent["article"]["internal"])
 
-    def test_asks_to_sign_in_to_support_first(self) -> None:
-        self.zammad_users = []
-        channel = self.make_request(
-            "POST", URL, {"title": "t", "description": "d"}, access_token=self.admin_tok
-        )
-        self.assertEqual(channel.code, 409)
-        self.assertEqual(channel.json_body["errcode"], "WATCHA_NOT_IN_SUPPORT")
+    def test_requires_a_title_and_a_body(self) -> None:
+        for body in ({"title": "t", "body": " "}, {"title": 3, "body": "b"}):
+            channel = self.make_request("POST", URL, body, access_token=self.admin_tok)
+            self.assertEqual(channel.code, 400)
         self.http.post_json_get_json.assert_not_called()
 
-    def test_requires_a_title_and_a_description(self) -> None:
+    def test_shows_a_ticket_without_internal_notes(self) -> None:
+        channel = self.make_request("GET", URL + "/7", access_token=self.admin_tok)
+        self.assertEqual(channel.code, 200, channel.json_body)
+        articles = channel.json_body["articles"]
+        self.assertEqual([a["id"] for a in articles], [1, 3])
+        self.assertIsNone(articles[0]["from"])
+        self.assertEqual(articles[1]["from"], "Jeanne")
+        self.assertEqual(articles[1]["attachments"], [{"filename": "a.png", "size": "12"}])
+
+    def test_unknown_ticket_is_not_found(self) -> None:
+        channel = self.make_request("GET", URL + "/8", access_token=self.admin_tok)
+        self.assertEqual(channel.code, 404)
         channel = self.make_request(
-            "POST", URL, {"title": "t", "description": " "}, access_token=self.admin_tok
+            "POST", URL + "/8/articles", {"body": "b"}, access_token=self.admin_tok
+        )
+        self.assertEqual(channel.code, 404)
+        self.http.post_json_get_json.assert_not_called()
+
+    def test_replies_and_reopens_a_closed_ticket(self) -> None:
+        channel = self.make_request(
+            "POST", URL + "/7/articles", {"body": "Merci"}, access_token=self.admin_tok
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
+        self.assertEqual(sent["ticket_id"], 7)
+        self.assertEqual(sent["body"], "Merci")
+        self.http.put_json.assert_not_called()
+
+        self.state = "closed"
+        self.make_request(
+            "POST", URL + "/7/articles", {"body": "Encore"}, access_token=self.admin_tok
+        )
+        self.assertEqual(
+            self.http.put_json.call_args.kwargs["json_body"], {"state": "open"}
+        )
+
+    def test_closes_a_ticket(self) -> None:
+        channel = self.make_request(
+            "PUT", URL + "/7", {"state": "closed"}, access_token=self.admin_tok
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        self.assertEqual(
+            self.http.put_json.call_args.kwargs["json_body"], {"state": "closed"}
+        )
+        channel = self.make_request(
+            "PUT", URL + "/7", {"state": "merged"}, access_token=self.admin_tok
         )
         self.assertEqual(channel.code, 400)
 

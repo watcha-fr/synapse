@@ -130,7 +130,11 @@ from synapse.rest.admin.users import (
     WhoisRestServlet,
 )
 from synapse.rest.admin.watcha_file_type_filter import WatchaFileTypeFilterAdminServlet  # watcha+
-from synapse.rest.admin.watcha_support import WatchaSupportTicketsServlet  # watcha+
+from synapse.rest.admin.watcha_support import (  # watcha+
+    WatchaSupportTicketArticlesServlet,
+    WatchaSupportTicketServlet,
+    WatchaSupportTicketsServlet,
+)
 from synapse.rest.admin.watcha_retention_config import (  # watcha+
     WatchaRetentionConfigAdminServlet,
 )
@@ -360,6 +364,8 @@ def register_servlets(hs: "HomeServer", http_server: HttpServer) -> None:
     ExperimentalFeaturesRestServlet(hs).register(http_server)
     WatchaFileTypeFilterAdminServlet(hs).register(http_server)  # watcha+
     WatchaSupportTicketsServlet(hs).register(http_server)  # watcha+
+    WatchaSupportTicketServlet(hs).register(http_server)  # watcha+
+    WatchaSupportTicketArticlesServlet(hs).register(http_server)  # watcha+
     WatchaUserAuditLogAdminServlet(hs).register(http_server)  # watcha+
     WatchaRetentionConfigAdminServlet(hs).register(http_server)  # watcha+
     SuspendAccountRestServlet(hs).register(http_server)

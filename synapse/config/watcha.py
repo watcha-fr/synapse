@@ -39,13 +39,12 @@ class WatchaConfig(Config):
         self.retention_config_path = None  # watcha+
         self.blocked_extensions_path = None  # watcha+
         # watcha+
-        # Mapping ville -> domaines email pour le filtre "par ville" du dashboard.
-        # Présent uniquement sur l'instance sitiv ; absent => pas de label `ville`.
-        # Support Zammad (watcha+) : tickets de l'organisation de l'instance, lus et créés par la console.
+        # Support Zammad : compte client local de l'instance, utilisé par la console.
         self.zammad_url = None
         self.zammad_api_token = None
-        self.zammad_organization = None
         self.zammad_group = "Support Watcha"
+        # Mapping ville -> domaines email pour le filtre "par ville" du dashboard.
+        # Présent uniquement sur l'instance sitiv ; absent => pas de label `ville`.
         self.cities_by_domain = {}
         # Dict inversé domaine (minuscule) -> ville, construit depuis cities_by_domain.
         self.domain_to_city = {}
@@ -169,7 +168,6 @@ class WatchaConfig(Config):
         # watcha+
         self.zammad_url = (watcha_config.get("zammad_url") or "").rstrip("/") or None
         self.zammad_api_token = watcha_config.get("zammad_api_token")
-        self.zammad_organization = watcha_config.get("zammad_organization")
         self.zammad_group = watcha_config.get("zammad_group") or self.zammad_group
 
         cities_by_domain = watcha_config.get("cities_by_domain")
