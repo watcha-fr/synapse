@@ -240,6 +240,10 @@ class DataStore(
 
             # Set ordering
             order_by_column = UserSortOrder(order_by).value
+            # watcha+ jamais connecté = 0 : PostgreSQL mettrait les NULL en tête en tri décroissant
+            if order_by_column == UserSortOrder.LAST_SEEN_TS.value:
+                order_by_column = "COALESCE(lsd.last_seen_ts, lsi.last_seen_ts, 0)"
+            # +watcha
 
             if direction == Direction.BACKWARDS:
                 order = "DESC"

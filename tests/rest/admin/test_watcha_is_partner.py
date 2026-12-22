@@ -101,3 +101,13 @@ class AdminLastSeenFilterTestCase(unittest.HomeserverTestCase):
     def test_without_filter_lists_everyone(self):
         names = self._names("")
         self.assertTrue({self.recent, self.old, self.never} <= names)
+
+    def test_sort_by_last_seen_puts_never_seen_last_when_descending(self):
+        channel = self.make_request(
+            "GET",
+            "/_synapse/admin/v2/users?order_by=last_seen_ts&dir=b",
+            access_token=self.admin_tok,
+        )
+        self.assertEqual(200, channel.code, msg=channel.json_body)
+        names = [u["name"] for u in channel.json_body["users"]]
+        self.assertEqual(names[:2], [self.recent, self.old])
