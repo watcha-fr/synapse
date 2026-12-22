@@ -204,6 +204,7 @@ class DataStore(
         approved: bool = True,
         not_user_types: list[str] | None = None,
         locked: bool = False,
+        partners: bool = True,  # watcha+
     ) -> tuple[list[UserPaginateResponse], int]:
         """Function to retrieve a paginated list of users from
         users list. This will return a json list of users and the
@@ -224,6 +225,7 @@ class DataStore(
             approved: whether to include approved users
             not_user_types: list of user types to exclude
             locked: whether to include locked users
+            partners: whether to include partner users
         Returns:
             A tuple of a list of mappings from user to information and a count of total users.
         """
@@ -261,6 +263,11 @@ class DataStore(
 
             if not locked:
                 filters.append("locked IS FALSE")
+
+            # watcha+
+            if not partners:
+                filters.append("is_partner = 0")
+            # +watcha
 
             if admins is not None:
                 if admins:

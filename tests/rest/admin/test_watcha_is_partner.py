@@ -40,3 +40,16 @@ class AdminIsPartnerTestCase(unittest.HomeserverTestCase):
             )
             self.assertEqual(200, channel.code, msg=channel.json_body)
             self.assertEqual(expected, channel.json_body["is_partner"])
+
+    def test_user_list_hides_partners(self):
+        channel = self.make_request(
+            "GET",
+            "/_synapse/admin/v2/users?partners=false",
+            access_token=self.admin_tok,
+        )
+        self.assertEqual(200, channel.code, msg=channel.json_body)
+        self.assertEqual(
+            {u["name"] for u in channel.json_body["users"]},
+            {self.admin, self.collaborator},
+        )
+        self.assertEqual(2, channel.json_body["total"])

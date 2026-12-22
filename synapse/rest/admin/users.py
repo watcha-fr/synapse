@@ -137,6 +137,7 @@ class UsersRestServletV2(RestServlet):
         deactivated = self._parse_parameter_deactivated(request)
 
         locked = parse_boolean(request, "locked", default=False)
+        partners = parse_boolean(request, "partners", default=True)  # watcha+
         admins = parse_boolean(request, "admins")
 
         # If support for MSC3866 is not enabled, apply no filtering based on the
@@ -184,6 +185,7 @@ class UsersRestServletV2(RestServlet):
             approved,
             not_user_types,
             locked,
+            partners,  # watcha+
         )
 
         # If support for MSC3866 is not enabled, don't show the approval flag.
