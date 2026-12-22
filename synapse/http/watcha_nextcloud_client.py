@@ -387,6 +387,20 @@ class NextcloudClient(SimpleHttpClient):
             args={"requester": username},
         )
 
+    async def count_group_shares(self) -> dict:
+        """Count the group shares made to room groups apart from the others.
+
+        Nextcloud's own statistics only give the total of group shares, which
+        mixes room folders with shares to ordinary Nextcloud groups.
+
+        Returns:
+            a dict with `roomShares`, `roomGroups` and `otherShares`
+        """
+        return await self.get_json(
+            uri=f"{self.base_url}/rooms/shares",
+            headers=self._headers,
+        )
+
     async def unshare(self, requester: str, share_id: str):
         """Remove a given Nextcloud share
 

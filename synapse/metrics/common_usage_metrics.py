@@ -73,6 +73,11 @@ spaces_private_gauge = Gauge(
 jitsi_calls_gauge = Gauge(
     "synapse_jitsi_calls", "Nombre d'appels Jitsi", labelnames=[SERVER_NAME_LABEL]
 )
+nextcloud_group_shares_gauge = Gauge(
+    "synapse_nextcloud_group_shares",
+    "Partages Nextcloud vers un groupe : de salon (room) ou ordinaire (other)",
+    labelnames=[SERVER_NAME_LABEL, "kind"],
+)
 rooms_with_folder_gauge = Gauge(
     "synapse_rooms_with_folder",
     "Nombre de salons liés à un dossier Nextcloud",
@@ -247,9 +252,32 @@ class CommonUsageMetricsManager:
         rooms_with_folder_gauge.labels(**labels).set(float(metrics.rooms_with_folder))
 
         await self._update_city_gauges()
+        await self._update_nextcloud_share_gauges()
         # +watcha
 
     # watcha+
+    async def _update_nextcloud_share_gauges(self) -> None:
+        """Met à jour les partages de groupe vus par le connecteur Nextcloud.
+
+        Rien n'est publié sans intégration Nextcloud, ni quand le connecteur ne
+        répond pas (version trop ancienne, Nextcloud arrêté) : une courbe qui
+        s'interrompt plutôt qu'une valeur fausse.
+        """
+        if not self._hs.config.watcha.nextcloud_integration:
+            return
+        try:
+            counts = await self._hs.get_nextcloud_client().count_group_shares()
+        except Exception as e:
+            logger.warning("Nextcloud group shares not counted: %s", e)
+            return
+        labels = {SERVER_NAME_LABEL: self.server_name}
+        nextcloud_group_shares_gauge.labels(**labels, kind="room").set(
+            float(counts.get("roomShares", 0))
+        )
+        nextcloud_group_shares_gauge.labels(**labels, kind="other").set(
+            float(counts.get("otherShares", 0))
+        )
+
     async def _update_city_gauges(self) -> None:
         """Met à jour les gauges `*_by_city`. No-op si aucun mapping ville
         n'est configuré (cas mdl/vdl)."""

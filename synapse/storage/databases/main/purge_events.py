@@ -94,6 +94,7 @@ purge_room_tables_with_room_id_column = (
     "pusher_throttle",
     "room_account_data",
     "room_tags",
+    "watcha_nextcloud_shares",  # watcha+ sinon la liaison du dossier survit au salon
     # "rooms" happens last, to keep the foreign keys in the other tables
     # happy
     "rooms",
