@@ -53,3 +53,51 @@ class AdminIsPartnerTestCase(unittest.HomeserverTestCase):
             {self.admin, self.collaborator},
         )
         self.assertEqual(2, channel.json_body["total"])
+
+
+class AdminLastSeenFilterTestCase(unittest.HomeserverTestCase):
+    """The admin console lists accounts not seen since a date, never-seen ones included."""
+
+    servlets = [
+        synapse.rest.admin.register_servlets,
+        login.register_servlets,
+    ]
+
+    def prepare(self, reactor, clock, hs):
+        self.admin = self.register_user("admin", "pass", admin=True)
+        self.admin_tok = self.login("admin", "pass")
+        self.recent = self.register_user("recent", "pass")
+        self.old = self.register_user("old", "pass")
+        self.never = self.register_user("never", "pass")
+        store = hs.get_datastores().main
+        for user_id, last_seen in ((self.recent, 5_000_000), (self.old, 1_000)):
+            self.get_success(
+                store.db_pool.simple_insert(
+                    "user_ips",
+                    {
+                        "user_id": user_id,
+                        "access_token": "token-" + user_id,
+                        "device_id": None,
+                        "ip": "127.0.0.1",
+                        "user_agent": "test",
+                        "last_seen": last_seen,
+                    },
+                )
+            )
+
+    def _names(self, query: str) -> set[str]:
+        channel = self.make_request(
+            "GET", "/_synapse/admin/v2/users" + query, access_token=self.admin_tok
+        )
+        self.assertEqual(200, channel.code, msg=channel.json_body)
+        return {u["name"] for u in channel.json_body["users"]}
+
+    def test_last_seen_before_keeps_old_and_never_seen(self):
+        names = self._names("?last_seen_before=2000000")
+        self.assertIn(self.old, names)
+        self.assertIn(self.never, names)
+        self.assertNotIn(self.recent, names)
+
+    def test_without_filter_lists_everyone(self):
+        names = self._names("")
+        self.assertTrue({self.recent, self.old, self.never} <= names)

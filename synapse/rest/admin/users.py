@@ -138,6 +138,7 @@ class UsersRestServletV2(RestServlet):
 
         locked = parse_boolean(request, "locked", default=False)
         partners = parse_boolean(request, "partners", default=True)  # watcha+
+        last_seen_before = parse_integer(request, "last_seen_before")  # watcha+
         admins = parse_boolean(request, "admins")
 
         # If support for MSC3866 is not enabled, apply no filtering based on the
@@ -186,6 +187,7 @@ class UsersRestServletV2(RestServlet):
             not_user_types,
             locked,
             partners,  # watcha+
+            last_seen_before,  # watcha+
         )
 
         # If support for MSC3866 is not enabled, don't show the approval flag.
@@ -868,9 +870,7 @@ class DeactivateAccountRestServlet(RestServlet):
 
         # watcha+
         # Capture the profile before deactivation, since erasing wipes it.
-        profile = await self.store.get_profileinfo(
-            UserID.from_string(target_user_id)
-        )
+        profile = await self.store.get_profileinfo(UserID.from_string(target_user_id))
         # +watcha
 
         result = await self._deactivate_account_handler.deactivate_account(

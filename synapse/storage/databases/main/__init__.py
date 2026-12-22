@@ -205,6 +205,7 @@ class DataStore(
         not_user_types: list[str] | None = None,
         locked: bool = False,
         partners: bool = True,  # watcha+
+        last_seen_before: int | None = None,  # watcha+
     ) -> tuple[list[UserPaginateResponse], int]:
         """Function to retrieve a paginated list of users from
         users list. This will return a json list of users and the
@@ -226,6 +227,7 @@ class DataStore(
             not_user_types: list of user types to exclude
             locked: whether to include locked users
             partners: whether to include partner users
+            last_seen_before: only users not seen since this timestamp (ms), never seen included
         Returns:
             A tuple of a list of mappings from user to information and a count of total users.
         """
@@ -267,6 +269,9 @@ class DataStore(
             # watcha+
             if not partners:
                 filters.append("is_partner = 0")
+            if last_seen_before is not None:
+                filters.append("COALESCE(lsd.last_seen_ts, lsi.last_seen_ts, 0) < ?")
+                args.append(last_seen_before)
             # +watcha
 
             if admins is not None:
