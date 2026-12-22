@@ -870,7 +870,9 @@ class DeactivateAccountRestServlet(RestServlet):
 
         # watcha+
         # Capture the profile before deactivation, since erasing wipes it.
-        profile = await self.store.get_profileinfo(UserID.from_string(target_user_id))
+        profile = await self.store.get_profileinfo(
+            UserID.from_string(target_user_id)
+        )
         # +watcha
 
         result = await self._deactivate_account_handler.deactivate_account(
