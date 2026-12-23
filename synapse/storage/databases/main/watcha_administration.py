@@ -31,6 +31,24 @@ class AdministrationStore(SQLBaseStore):
         self.hs = hs
         self.clock = hs.get_clock()
 
+    async def get_support_seen(self) -> dict[int, int]:
+        """Dernier message du support vu par un administrateur, par ticket Zammad."""
+        rows = await self.db_pool.simple_select_list(
+            table="watcha_support_seen",
+            keyvalues=None,
+            retcols=("ticket_id", "article_id"),
+            desc="get_support_seen",
+        )
+        return {int(ticket_id): int(article_id) for ticket_id, article_id in rows}
+
+    async def set_support_seen(self, ticket_id: int, article_id: int) -> None:
+        await self.db_pool.simple_upsert(
+            table="watcha_support_seen",
+            keyvalues={"ticket_id": ticket_id},
+            values={"article_id": article_id},
+            desc="set_support_seen",
+        )
+
     async def _get_new_rooms(self):
         """Retrieve a list of rooms that have recevied m.room.create event during the last week
 
