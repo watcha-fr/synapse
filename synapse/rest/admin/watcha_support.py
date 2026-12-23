@@ -38,6 +38,7 @@ TICKET_FIELDS = (
 MAX_TITLE = 200
 MAX_BODY = 10000
 STATES = ("open", "closed")
+CLOSED_STATES = ("closed", "merged")
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024
 MAX_ATTACHMENTS_SIZE = 20 * 1024 * 1024
@@ -199,7 +200,27 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
                 "order_by": "desc",
             },
         )
-        return 200, {"url": self.url, "tickets": [_ticket(t) for t in tickets or []]}
+        result = []
+        for ticket in tickets or []:
+            item = _ticket(ticket)
+            item["awaiting_reply"] = await self._awaiting_reply(ticket)
+            result.append(item)
+        return 200, {"url": self.url, "tickets": result}
+
+    async def _awaiting_reply(self, ticket: JsonDict) -> bool:
+        """Le support a écrit en dernier sur un ticket encore ouvert : il attend l'instance.
+
+        Partagé par tous les administrateurs : il cesse dès que l'un d'eux répond ou clôt.
+        """
+        if ticket.get("state") in CLOSED_STATES:
+            return False
+        articles = await self._call(
+            "GET",
+            f"/ticket_articles/by_ticket/{ticket.get('id')}",
+            args={"expand": "true"},
+        )
+        public = [a for a in articles or [] if not a.get("internal")]
+        return bool(public) and public[-1].get("sender") == "Agent"
 
     async def on_POST(self, request: SynapseRequest) -> tuple[int, JsonDict]:
         await self._check(request)
