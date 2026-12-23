@@ -134,6 +134,7 @@ from synapse.rest.admin.watcha_retention_config import (  # watcha+
     WatchaRetentionConfigAdminServlet,
 )
 from synapse.rest.admin.watcha_support import (  # watcha+
+    WatchaSupportAttachmentServlet,
     WatchaSupportTicketArticlesServlet,
     WatchaSupportTicketServlet,
     WatchaSupportTicketsServlet,
@@ -366,6 +367,7 @@ def register_servlets(hs: "HomeServer", http_server: HttpServer) -> None:
     WatchaSupportTicketsServlet(hs).register(http_server)  # watcha+
     WatchaSupportTicketServlet(hs).register(http_server)  # watcha+
     WatchaSupportTicketArticlesServlet(hs).register(http_server)  # watcha+
+    WatchaSupportAttachmentServlet(hs).register(http_server)  # watcha+
     WatchaUserAuditLogAdminServlet(hs).register(http_server)  # watcha+
     WatchaRetentionConfigAdminServlet(hs).register(http_server)  # watcha+
     SuspendAccountRestServlet(hs).register(http_server)
