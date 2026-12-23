@@ -243,7 +243,12 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
 
     def test_places_images_in_the_text(self) -> None:
         png = base64.b64encode(b"\x89PNG fake").decode()
-        image = {"filename": "c.png", "mime_type": "image/png", "data": png, "inline": True}
+        image = {
+            "filename": "c.png",
+            "mime_type": "image/png",
+            "data": png,
+            "inline": True,
+        }
         pdf = {"filename": "d.pdf", "mime_type": "application/pdf", "data": png}
         channel = self.make_request(
             "POST",

@@ -175,7 +175,11 @@ def _message(text: str, attachments: list[JsonDict]) -> JsonDict:
     """Le message pour Zammad : du HTML quand des images sont placées dans le texte, que Zammad range
     alors en images collées, sinon du texte brut ; les autres fichiers restent des pièces jointes."""
     images = [a for a in attachments if a["inline"]]
-    files = [{k: v for k, v in a.items() if k != "inline"} for a in attachments if not a["inline"]]
+    files = [
+        {k: v for k, v in a.items() if k != "inline"}
+        for a in attachments
+        if not a["inline"]
+    ]
     if text.count(IMAGE_MARK) != len(images):
         raise SynapseError(400, "Images do not match the text", Codes.INVALID_PARAM)
     if not images:
@@ -187,7 +191,11 @@ def _message(text: str, attachments: list[JsonDict]) -> JsonDict:
             f'<img src="data:{image["mime-type"]};base64,{image["data"]}" '
             'style="max-width: 100%;">' + part
         )
-    return {"body": f"<div>{body}</div>", "content_type": "text/html", "attachments": files}
+    return {
+        "body": f"<div>{body}</div>",
+        "content_type": "text/html",
+        "attachments": files,
+    }
 
 
 class _ZammadServlet(RestServlet):
