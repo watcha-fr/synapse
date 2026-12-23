@@ -109,6 +109,29 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         channel = self.make_request("GET", URL, access_token=self.admin_tok)
         self.assertFalse(channel.json_body["tickets"][0]["awaiting_reply"])
 
+    def test_opening_a_ticket_clears_it_for_every_admin(self) -> None:
+        channel = self.make_request("GET", URL, access_token=self.admin_tok)
+        self.assertTrue(channel.json_body["tickets"][0]["awaiting_reply"])
+        channel = self.make_request("GET", URL + "/7", access_token=self.admin_tok)
+        self.assertEqual(channel.code, 200, channel.json_body)
+        other = self.register_user("other", "pass", admin=True)
+        other_tok = self.login("other", "pass")
+        self.assertTrue(other)
+        channel = self.make_request("GET", URL, access_token=other_tok)
+        self.assertFalse(channel.json_body["tickets"][0]["awaiting_reply"])
+
+        original = self._zammad_get
+
+        async def new_answer(uri: str, args: dict, headers: dict) -> Any:
+            result = await original(uri, args, headers)
+            if uri.endswith("/by_ticket/7"):
+                result = result + [{"id": 99, "sender": "Agent", "body": "Et ?"}]
+            return result
+
+        self.http.get_json.side_effect = new_answer
+        channel = self.make_request("GET", URL, access_token=other_tok)
+        self.assertTrue(channel.json_body["tickets"][0]["awaiting_reply"])
+
     def test_refuses_non_admins(self) -> None:
         for method, path, body in (
             ("GET", URL, None),

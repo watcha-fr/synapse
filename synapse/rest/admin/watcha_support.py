@@ -203,6 +203,7 @@ class _ZammadServlet(RestServlet):
         super().__init__()
         self.auth = hs.get_auth()
         self.http_client = hs.get_proxied_http_client()
+        self.store = hs.get_datastores().main
         config = hs.config.watcha
         self.url = config.zammad_url
         self.token = config.zammad_api_token
@@ -266,17 +267,20 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
                 "order_by": "desc",
             },
         )
+        seen = await self.store.get_support_seen()
         result = []
         for ticket in tickets or []:
             item = _ticket(ticket)
-            item["awaiting_reply"] = await self._awaiting_reply(ticket)
+            item["awaiting_reply"] = await self._awaiting_reply(ticket, seen)
             result.append(item)
         return 200, {"url": self.url, "tickets": result}
 
-    async def _awaiting_reply(self, ticket: JsonDict) -> bool:
-        """Le support a écrit en dernier sur un ticket encore ouvert : il attend l'instance.
+    async def _awaiting_reply(self, ticket: JsonDict, seen: dict[int, int]) -> bool:
+        """Le support a écrit en dernier sur un ticket encore ouvert, et aucun administrateur
+        n'a encore ouvert le ticket depuis : il attend l'instance.
 
-        Partagé par tous les administrateurs : il cesse dès que l'un d'eux répond ou clôt.
+        Partagé par tous les administrateurs : il cesse dès que l'un d'eux ouvre le ticket,
+        répond ou le clôt.
         """
         if ticket.get("state") in CLOSED_STATES:
             return False
@@ -286,7 +290,11 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
             args={"expand": "true"},
         )
         public = [a for a in articles or [] if not a.get("internal")]
-        return bool(public) and public[-1].get("sender") == "Agent"
+        return (
+            bool(public)
+            and public[-1].get("sender") == "Agent"
+            and int(public[-1].get("id") or 0) > seen.get(int(ticket.get("id") or 0), 0)
+        )
 
     async def on_POST(self, request: SynapseRequest) -> tuple[int, JsonDict]:
         await self._check(request)
@@ -328,10 +336,13 @@ class WatchaSupportTicketServlet(_ZammadServlet):
         articles = await self._call(
             "GET", f"/ticket_articles/by_ticket/{ticket_id}", args={"expand": "true"}
         )
+        public = [a for a in articles or [] if not a.get("internal")]
+        if public and public[-1].get("id"):
+            await self.store.set_support_seen(int(ticket_id), int(public[-1]["id"]))
         return 200, {
             "url": self.url,
             "ticket": _ticket(ticket),
-            "articles": [_article(a) for a in articles or [] if not a.get("internal")],
+            "articles": [_article(a) for a in public],
         }
 
     async def on_PUT(
