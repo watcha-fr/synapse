@@ -85,6 +85,11 @@ class UserErasureWorkerStore(CacheInvalidationWorkerStore):
 
             # they are not already there: do the insert.
             txn.execute("INSERT INTO erased_users (user_id) VALUES (?)", (user_id,))
+            # watcha+ effacement RGPD : la date de dernière connexion part aussi
+            txn.execute(
+                "DELETE FROM watcha_user_last_seen WHERE user_id = ?", (user_id,)
+            )
+            # +watcha
 
             self._invalidate_cache_and_stream(txn, self.is_user_erased, (user_id,))
 

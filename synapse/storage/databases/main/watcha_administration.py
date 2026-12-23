@@ -36,7 +36,8 @@ class AdministrationStore(SQLBaseStore):
 
     async def _fill_user_last_seen(self, progress: dict, batch_size: int) -> int:
         """Remplit watcha_user_last_seen avec ce que la base garde déjà : appareils,
-        journal des connexions, visites quotidiennes et adhésions faites par le compte."""
+        journal des connexions, visites quotidiennes et adhésions faites par le compte.
+        Rien pour un compte effacé (RGPD)."""
         last_user_id = progress.get("last_user_id", "")
 
         def _fill_txn(txn) -> int:
@@ -70,6 +71,9 @@ class AdministrationStore(SQLBaseStore):
                         WHERE m.user_id > ? AND m.user_id <= ? AND m.sender = m.user_id
                     ) AS seen
                     INNER JOIN users ON users.name = seen.user_id
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM erased_users AS eu WHERE eu.user_id = seen.user_id
+                    )
                     GROUP BY seen.user_id
                 ) AS latest
                 WHERE last_seen_ts IS NOT NULL
