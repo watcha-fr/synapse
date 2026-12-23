@@ -58,8 +58,11 @@ def _ticket(ticket: JsonDict) -> JsonDict:
 def _mime_type(attachment: JsonDict) -> str:
     preferences = attachment.get("preferences") or {}
     mime_type = (
-        preferences.get("Content-Type") or preferences.get("Mime-Type") or ""
-    ).split(";")[0].strip().lower()
+        (preferences.get("Content-Type") or preferences.get("Mime-Type") or "")
+        .split(";")[0]
+        .strip()
+        .lower()
+    )
     return mime_type if mime_type in ATTACHMENT_TYPES else "application/octet-stream"
 
 

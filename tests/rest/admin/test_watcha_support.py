@@ -1,7 +1,7 @@
 # watcha+
 import base64
 from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from twisted.internet.testing import MemoryReactor
 
@@ -189,7 +189,11 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
 
     def test_sends_attachments(self) -> None:
         png = base64.b64encode(b"\x89PNG fake").decode()
-        attachment = {"filename": " capture.png ", "mime_type": "image/png", "data": png}
+        attachment = {
+            "filename": " capture.png ",
+            "mime_type": "image/png",
+            "data": png,
+        }
         channel = self.make_request(
             "POST",
             URL,
@@ -212,9 +216,10 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
         self.assertEqual(sent["attachments"][0]["mime-type"], "image/png")
 
+    @patch("synapse.rest.admin.watcha_support.MAX_ATTACHMENT_SIZE", 10)
     def test_refuses_bad_attachments(self) -> None:
         png = base64.b64encode(b"x").decode()
-        big = base64.b64encode(b"x" * (10 * 1024 * 1024 + 1)).decode()
+        big = base64.b64encode(b"x" * 11).decode()
         for attachments in (
             [{"filename": "a.html", "mime_type": "text/html", "data": png}],
             [{"filename": "a.png", "mime_type": "image/png", "data": "not base64!"}],
