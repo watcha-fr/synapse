@@ -11,6 +11,7 @@ serveur.
 import base64
 import binascii
 import logging
+import re
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
@@ -67,7 +68,22 @@ def _mime_type(attachment: JsonDict) -> str:
     return mime_type if mime_type in ATTACHMENT_TYPES else "application/octet-stream"
 
 
+INLINE_IMAGE = re.compile(r"/api/v1/ticket_attachment/[0-9]+/([0-9]+)/([0-9]+)")
+
+
+def _inline_images(article: JsonDict) -> list[int]:
+    """Images collées dans le texte d'une réponse Zammad : absentes de la liste des pièces jointes."""
+    if "html" not in (article.get("content_type") or ""):
+        return []
+    found = []
+    for article_id, attachment_id in INLINE_IMAGE.findall(article.get("body") or ""):
+        if article_id == str(article.get("id")) and int(attachment_id) not in found:
+            found.append(int(attachment_id))
+    return found
+
+
 def _article(article: JsonDict) -> JsonDict:
+    listed = {a.get("id") for a in article.get("attachments") or []}
     return {
         "id": article.get("id"),
         "sender": article.get("sender"),
@@ -83,6 +99,17 @@ def _article(article: JsonDict) -> JsonDict:
                 "mime_type": _mime_type(a),
             }
             for a in article.get("attachments") or []
+        ]
+        + [
+            {
+                "id": i,
+                "filename": f"image-{i}",
+                "size": None,
+                "mime_type": "image/*",
+                "inline": True,
+            }
+            for i in _inline_images(article)
+            if i not in listed
         ],
     }
 
@@ -353,12 +380,19 @@ class WatchaSupportAttachmentServlet(_ZammadServlet):
             None,
         )
         if attachment is None:
-            raise NotFoundError("Unknown attachment")
+            inline = any(
+                int(attachment_id) in _inline_images(article)
+                for article in articles or []
+                if str(article.get("id")) == article_id and not article.get("internal")
+            )
+            if not inline:
+                raise NotFoundError("Unknown attachment")
+            attachment = {"filename": f"image-{attachment_id}", "inline": True}
 
         output = BytesIO()
         uri = f"{self.url}/api/v1/ticket_attachment/{ticket_id}/{article_id}/{attachment_id}"
         try:
-            await self.http_client.get_file(
+            _, headers, _, _ = await self.http_client.get_file(
                 uri,
                 output,
                 max_size=MAX_ATTACHMENT_SIZE,
@@ -370,9 +404,15 @@ class WatchaSupportAttachmentServlet(_ZammadServlet):
         except Exception as e:
             logger.warning("Zammad attachment not fetched: %s", e)
             raise SynapseError(502, "Zammad is unreachable", Codes.UNKNOWN)
+        mime_type = _mime_type(attachment)
+        if attachment.get("inline"):
+            received = (headers.get(b"Content-Type") or [b""])[0].decode("latin-1")
+            mime_type = _mime_type({"preferences": {"Content-Type": received}})
+            if not mime_type.startswith("image/"):
+                mime_type = "application/octet-stream"
         return 200, {
             "filename": attachment.get("filename"),
-            "mime_type": _mime_type(attachment),
+            "mime_type": mime_type,
             "data": base64.b64encode(output.getvalue()).decode("ascii"),
         }
 

@@ -262,11 +262,59 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
             self.assertEqual(channel.code, 400)
         self.http.post_json_get_json.assert_not_called()
 
+    def test_shows_and_reads_inline_images(self) -> None:
+        inline = {
+            "id": 4,
+            "sender": "Agent",
+            "from": "Jeanne",
+            "content_type": "text/html",
+            "body": '<img src="/api/v1/ticket_attachment/7/4/8?view=inline">'
+            '<img src="/api/v1/ticket_attachment/7/3/5?view=inline">',
+        }
+        original = self._zammad_get
+
+        async def with_inline(uri: str, args: dict, headers: dict) -> Any:
+            result = await original(uri, args, headers)
+            if uri.endswith("/by_ticket/7"):
+                result = result + [inline]
+            return result
+
+        self.http.get_json.side_effect = with_inline
+        channel = self.make_request("GET", URL + "/7", access_token=self.admin_tok)
+        self.assertEqual(
+            channel.json_body["articles"][-1]["attachments"],
+            [
+                {
+                    "id": 8,
+                    "filename": "image-8",
+                    "size": None,
+                    "mime_type": "image/*",
+                    "inline": True,
+                }
+            ],
+        )
+
+        async def get_file(uri: str, output: Any, max_size: int, headers: dict) -> Any:
+            assert uri == f"{ZAMMAD}/api/v1/ticket_attachment/7/4/8", uri
+            output.write(b"\x89PNG")
+            return 4, {b"Content-Type": [b"image/png"]}, uri, 200
+
+        self.http.get_file = AsyncMock(side_effect=get_file)
+        channel = self.make_request(
+            "GET", URL + "/7/attachments/4/8", access_token=self.admin_tok
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        self.assertEqual(channel.json_body["mime_type"], "image/png")
+        channel = self.make_request(
+            "GET", URL + "/7/attachments/4/9", access_token=self.admin_tok
+        )
+        self.assertEqual(channel.code, 404)
+
     def test_reads_a_public_attachment_only(self) -> None:
         async def get_file(uri: str, output: Any, max_size: int, headers: dict) -> Any:
             assert uri == f"{ZAMMAD}/api/v1/ticket_attachment/7/3/5", uri
             output.write(b"\x89PNG")
-            return 4, {}, uri, 200
+            return 4, {b"Content-Type": [b"image/png"]}, uri, 200
 
         self.http.get_file = AsyncMock(side_effect=get_file)
         channel = self.make_request(
