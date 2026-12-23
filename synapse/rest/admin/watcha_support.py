@@ -10,6 +10,7 @@ serveur.
 
 import base64
 import binascii
+import html
 import logging
 import re
 from io import BytesIO
@@ -123,8 +124,13 @@ def _text(body: JsonDict, key: str, limit: int) -> str:
     return value.strip()
 
 
+# Place d'une image dans le texte envoyé par la console ; la n-ième marque reçoit la n-ième image « inline ».
+IMAGE_MARK = "\ufffc"
+INLINE_TYPES = ("image/png", "image/jpeg")
+
+
 def _attachments(body: JsonDict) -> list[JsonDict]:
-    """Pièces jointes envoyées par la console : [{"filename", "mime_type", "data" (base64)}]."""
+    """Pièces jointes envoyées par la console : [{"filename", "mime_type", "data" (base64), "inline"?}]."""
     attachments = body.get("attachments") or []
     if not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS:
         raise SynapseError(
@@ -144,6 +150,7 @@ def _attachments(body: JsonDict) -> list[JsonDict]:
             or len(filename) > 200
             or mime_type not in ATTACHMENT_TYPES
             or not isinstance(data, str)
+            or (attachment.get("inline") and mime_type not in INLINE_TYPES)
         ):
             raise SynapseError(400, "Invalid attachment", Codes.INVALID_PARAM)
         try:
@@ -154,9 +161,33 @@ def _attachments(body: JsonDict) -> list[JsonDict]:
         if size > MAX_ATTACHMENT_SIZE or total > MAX_ATTACHMENTS_SIZE:
             raise SynapseError(400, "Attachment too large", Codes.TOO_LARGE)
         result.append(
-            {"filename": filename.strip(), "data": data, "mime-type": mime_type}
+            {
+                "filename": filename.strip(),
+                "data": data,
+                "mime-type": mime_type,
+                "inline": bool(attachment.get("inline")),
+            }
         )
     return result
+
+
+def _message(text: str, attachments: list[JsonDict]) -> JsonDict:
+    """Le message pour Zammad : du HTML quand des images sont placées dans le texte, que Zammad range
+    alors en images collées, sinon du texte brut ; les autres fichiers restent des pièces jointes."""
+    images = [a for a in attachments if a["inline"]]
+    files = [{k: v for k, v in a.items() if k != "inline"} for a in attachments if not a["inline"]]
+    if text.count(IMAGE_MARK) != len(images):
+        raise SynapseError(400, "Images do not match the text", Codes.INVALID_PARAM)
+    if not images:
+        return {"body": text, "content_type": "text/plain", "attachments": files}
+    parts = [html.escape(part).replace("\n", "<br>") for part in text.split(IMAGE_MARK)]
+    body = parts[0]
+    for image, part in zip(images, parts[1:]):
+        body += (
+            f'<img src="data:{image["mime-type"]};base64,{image["data"]}" '
+            'style="max-width: 100%;">' + part
+        )
+    return {"body": f"<div>{body}</div>", "content_type": "text/html", "attachments": files}
 
 
 class _ZammadServlet(RestServlet):
@@ -254,7 +285,7 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
         body = parse_json_object_from_request(request)
         title = _text(body, "title", MAX_TITLE)
         text = _text(body, "body", MAX_BODY)
-        attachments = _attachments(body)
+        message = _message(text, _attachments(body))
         ticket = await self._call(
             "POST",
             "/tickets",
@@ -263,11 +294,9 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
                 "group": self.group,
                 "article": {
                     "subject": title,
-                    "body": text,
-                    "content_type": "text/plain",
+                    **message,
                     "type": "web",
                     "internal": False,
-                    "attachments": attachments,
                 },
             },
         )
@@ -326,18 +355,16 @@ class WatchaSupportTicketArticlesServlet(_ZammadServlet):
         await self._check(request)
         body = parse_json_object_from_request(request)
         text = _text(body, "body", MAX_BODY)
-        attachments = _attachments(body)
+        message = _message(text, _attachments(body))
         ticket = await self._get_ticket(ticket_id)
         article = await self._call(
             "POST",
             "/ticket_articles",
             post_json={
                 "ticket_id": int(ticket_id),
-                "body": text,
-                "content_type": "text/plain",
+                **message,
                 "type": "web",
                 "internal": False,
-                "attachments": attachments,
             },
         )
         if ticket.get("state") in ("closed", "pending close"):
