@@ -30,6 +30,64 @@ class AdministrationStore(SQLBaseStore):
         super().__init__(database, db_conn, hs)
         self.hs = hs
         self.clock = hs.get_clock()
+        self.db_pool.updates.register_background_update_handler(
+            "watcha_user_last_seen_fill", self._fill_user_last_seen
+        )
+
+    async def _fill_user_last_seen(self, progress: dict, batch_size: int) -> int:
+        """Remplit watcha_user_last_seen avec ce que la base garde déjà : appareils,
+        journal des connexions, visites quotidiennes et adhésions faites par le compte."""
+        last_user_id = progress.get("last_user_id", "")
+
+        def _fill_txn(txn) -> int:
+            txn.execute(
+                "SELECT name FROM users WHERE name > ? ORDER BY name LIMIT ?",
+                (last_user_id, batch_size),
+            )
+            names = [row[0] for row in txn.fetchall()]
+            if not names:
+                return 0
+            bounds = (last_user_id, names[-1])
+            # WHERE avant ON CONFLICT : sans lui, SQLite lit mal un INSERT ... SELECT
+            txn.execute(
+                """
+                INSERT INTO watcha_user_last_seen (user_id, last_seen_ts)
+                SELECT user_id, last_seen_ts FROM (
+                    SELECT seen.user_id, MAX(seen.ts) AS last_seen_ts
+                    FROM (
+                        SELECT user_id, last_seen AS ts FROM devices
+                        WHERE user_id > ? AND user_id <= ?
+                        UNION ALL
+                        SELECT user_id, last_seen FROM user_ips
+                        WHERE user_id > ? AND user_id <= ?
+                        UNION ALL
+                        SELECT user_id, timestamp FROM user_daily_visits
+                        WHERE user_id > ? AND user_id <= ?
+                        UNION ALL
+                        SELECT m.user_id, e.origin_server_ts
+                        FROM room_memberships AS m
+                        INNER JOIN events AS e USING (event_id)
+                        WHERE m.user_id > ? AND m.user_id <= ? AND m.sender = m.user_id
+                    ) AS seen
+                    INNER JOIN users ON users.name = seen.user_id
+                    GROUP BY seen.user_id
+                ) AS latest
+                WHERE last_seen_ts IS NOT NULL
+                ON CONFLICT (user_id) DO NOTHING
+                """,
+                bounds * 4,
+            )
+            self.db_pool.updates._background_update_progress_txn(
+                txn, "watcha_user_last_seen_fill", {"last_user_id": names[-1]}
+            )
+            return len(names)
+
+        done = await self.db_pool.runInteraction("_fill_user_last_seen", _fill_txn)
+        if not done:
+            await self.db_pool.updates._end_background_update(
+                "watcha_user_last_seen_fill"
+            )
+        return done
 
     async def get_support_seen(self) -> dict[int, int]:
         """Dernier message du support vu par un administrateur, par ticket Zammad."""

@@ -1,7 +1,7 @@
 import urllib.parse
 
 import synapse.rest.admin
-from synapse.rest.client import login
+from synapse.rest.client import login, room
 
 from tests import unittest
 
@@ -111,3 +111,85 @@ class AdminLastSeenFilterTestCase(unittest.HomeserverTestCase):
         self.assertEqual(200, channel.code, msg=channel.json_body)
         names = [u["name"] for u in channel.json_body["users"]]
         self.assertEqual(names[:2], [self.recent, self.old])
+
+
+class AdminLastSeenKeptTestCase(unittest.HomeserverTestCase):
+    """The last sign-in outlives the 28-day user_ips purge and the logout."""
+
+    servlets = [
+        synapse.rest.admin.register_servlets,
+        login.register_servlets,
+        room.register_servlets,
+    ]
+
+    def prepare(self, reactor, clock, hs):
+        self.store = hs.get_datastores().main
+        self.admin = self.register_user("admin", "pass", admin=True)
+        self.admin_tok = self.login("admin", "pass")
+        self.user = self.register_user("user", "pass")
+        self.user_tok = self.login("user", "pass")
+        self.wait_for_background_updates()
+
+    def _last_seen(self, user_id: str):
+        channel = self.make_request(
+            "GET", "/_synapse/admin/v2/users", access_token=self.admin_tok
+        )
+        self.assertEqual(200, channel.code, msg=channel.json_body)
+        return {u["name"]: u["last_seen_ts"] for u in channel.json_body["users"]}[
+            user_id
+        ]
+
+    def _forget_connections(self, user_id: str):
+        for table in ("user_ips", "devices"):
+            self.get_success(
+                self.store.db_pool.simple_delete(
+                    table, {"user_id": user_id}, desc="forget"
+                )
+            )
+
+    def test_activity_survives_logout_and_purge(self):
+        self.get_success(
+            self.store.insert_client_ip(
+                self.user, self.user_tok, "127.0.0.1", "test", "DEVICE"
+            )
+        )
+        self.reactor.advance(10)
+        seen = self._last_seen(self.user)
+        self.assertIsNotNone(seen)
+
+        self._forget_connections(self.user)
+        self.assertEqual(seen, self._last_seen(self.user))
+
+    def test_initial_fill_reads_memberships_and_visits(self):
+        before = self.clock.time_msec()
+        self.helper.create_room_as(self.user, tok=self.user_tok)
+        joined = self.clock.time_msec()
+        self.reactor.advance(10)
+        self._forget_connections(self.user)
+        self.get_success(
+            self.store.db_pool.runInteraction(
+                "reset",
+                lambda txn: txn.execute("DELETE FROM watcha_user_last_seen"),
+            )
+        )
+        self.get_success(
+            self.store.db_pool.simple_insert(
+                "user_daily_visits",
+                {"user_id": self.admin, "device_id": "D", "timestamp": 42},
+            )
+        )
+        self._forget_connections(self.admin)
+        self.get_success(
+            self.store.db_pool.simple_insert(
+                "background_updates",
+                {
+                    "update_name": "watcha_user_last_seen_fill",
+                    "progress_json": "{}",
+                },
+            )
+        )
+        self.store.db_pool.updates._all_done = False
+        self.wait_for_background_updates()
+
+        self.assertTrue(before <= self._last_seen(self.user) <= joined)
+        self.assertEqual(42, self._last_seen(self.admin))
