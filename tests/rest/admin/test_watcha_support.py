@@ -84,6 +84,31 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         self.assertEqual(channel.json_body["tickets"][0]["number"], "13007")
         self.assertNotIn("owner", channel.json_body["tickets"][0])
 
+    def test_flags_the_tickets_awaiting_a_reply(self) -> None:
+        channel = self.make_request("GET", URL, access_token=self.admin_tok)
+        self.assertTrue(channel.json_body["tickets"][0]["awaiting_reply"])
+
+        original = self._zammad_get
+
+        async def customer_last(uri: str, args: dict, headers: dict) -> Any:
+            result = await original(uri, args, headers)
+            if uri.endswith("/by_ticket/7"):
+                result = result + [{"id": 9, "sender": "Customer", "body": "Merci"}]
+            return result
+
+        self.http.get_json.side_effect = customer_last
+        channel = self.make_request("GET", URL, access_token=self.admin_tok)
+        self.assertFalse(channel.json_body["tickets"][0]["awaiting_reply"])
+
+        async def closed(uri: str, args: dict, headers: dict) -> Any:
+            if uri == f"{ZAMMAD}/api/v1/tickets":
+                return [{"id": 7, "number": "13007", "state": "closed"}]
+            raise AssertionError(uri)
+
+        self.http.get_json.side_effect = closed
+        channel = self.make_request("GET", URL, access_token=self.admin_tok)
+        self.assertFalse(channel.json_body["tickets"][0]["awaiting_reply"])
+
     def test_refuses_non_admins(self) -> None:
         for method, path, body in (
             ("GET", URL, None),
