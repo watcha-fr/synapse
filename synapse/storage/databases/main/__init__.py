@@ -242,7 +242,7 @@ class DataStore(
             order_by_column = UserSortOrder(order_by).value
             # watcha+ jamais connecté = 0 : PostgreSQL mettrait les NULL en tête en tri décroissant
             if order_by_column == UserSortOrder.LAST_SEEN_TS.value:
-                order_by_column = "COALESCE(lsd.last_seen_ts, lsi.last_seen_ts, 0)"
+                order_by_column = "COALESCE(wls.last_seen_ts, lsd.last_seen_ts, lsi.last_seen_ts, 0)"
             # +watcha
 
             if direction == Direction.BACKWARDS:
@@ -274,7 +274,9 @@ class DataStore(
             if not partners:
                 filters.append("is_partner = 0")
             if last_seen_before is not None:
-                filters.append("COALESCE(lsd.last_seen_ts, lsi.last_seen_ts, 0) < ?")
+                filters.append(
+                    "COALESCE(wls.last_seen_ts, lsd.last_seen_ts, lsi.last_seen_ts, 0) < ?"
+                )
                 args.append(last_seen_before)
             # +watcha
 
@@ -337,6 +339,7 @@ class DataStore(
                     SELECT user_id, MAX(last_seen) AS last_seen_ts
                     FROM user_ips GROUP BY user_id
                 ) lsi ON u.name = lsi.user_id
+                LEFT JOIN watcha_user_last_seen AS wls ON u.name = wls.user_id
                 {where_clause}
                 """
             sql = "SELECT COUNT(*) as total_users " + sql_base
@@ -347,7 +350,8 @@ class DataStore(
                 SELECT name, user_type, is_guest, admin, deactivated, shadow_banned,
                 displayname, avatar_url, creation_ts * 1000 as creation_ts, approved,
                 eu.user_id is not null as erased,
-                COALESCE(lsd.last_seen_ts, lsi.last_seen_ts) as last_seen_ts, locked,
+                COALESCE(wls.last_seen_ts, lsd.last_seen_ts, lsi.last_seen_ts)
+                    as last_seen_ts, locked,
                 u.is_partner
                 {sql_base}
                 ORDER BY {order_by_column} {order}, u.name ASC

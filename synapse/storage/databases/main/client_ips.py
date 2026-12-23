@@ -713,6 +713,21 @@ class ClientIpWorkerStore(ClientIpBackgroundUpdateStore, MonthlyActiveUsersWorke
                 value_values=devices_values,
             )
 
+        # watcha+ dernière activité gardée sans limite : user_ips est purgé après
+        # 28 jours et un appareil disparaît, avec sa date, à la déconnexion
+        latest: dict[str, int] = {}
+        for (user_id, _token, _ip), (_agent, _device, last_seen) in to_update.items():
+            latest[user_id] = max(last_seen, latest.get(user_id, 0))
+        self.db_pool.simple_upsert_many_txn(
+            txn,
+            table="watcha_user_last_seen",
+            key_names=("user_id",),
+            key_values=[(user_id,) for user_id in latest],
+            value_names=("last_seen_ts",),
+            value_values=[(last_seen,) for last_seen in latest.values()],
+        )
+        # +watcha
+
     async def get_last_client_ip_by_device(
         self, user_id: str, device_id: str | None
     ) -> dict[tuple[str, str], DeviceLastConnectionInfo]:
