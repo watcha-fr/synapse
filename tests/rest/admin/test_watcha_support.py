@@ -241,6 +241,46 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
         self.assertEqual(sent["attachments"][0]["mime-type"], "image/png")
 
+    def test_places_images_in_the_text(self) -> None:
+        png = base64.b64encode(b"\x89PNG fake").decode()
+        image = {
+            "filename": "c.png",
+            "mime_type": "image/png",
+            "data": png,
+            "inline": True,
+        }
+        pdf = {"filename": "d.pdf", "mime_type": "application/pdf", "data": png}
+        channel = self.make_request(
+            "POST",
+            URL + "/7/articles",
+            {"body": "Voici <b>\ufffc\nfin", "attachments": [image, pdf]},
+            access_token=self.admin_tok,
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
+        self.assertEqual(sent["content_type"], "text/html")
+        self.assertEqual(
+            sent["body"],
+            f'<div>Voici &lt;b&gt;<img src="data:image/png;base64,{png}" '
+            'style="max-width: 100%;"><br>fin</div>',
+        )
+        self.assertEqual(
+            sent["attachments"],
+            [{"filename": "d.pdf", "data": png, "mime-type": "application/pdf"}],
+        )
+        for body, attachments in (
+            ("sans marque", [image]),
+            ("\ufffc\ufffc", [image]),
+            ("\ufffc", [{**pdf, "inline": True}]),
+        ):
+            channel = self.make_request(
+                "POST",
+                URL,
+                {"title": "t", "body": body, "attachments": attachments},
+                access_token=self.admin_tok,
+            )
+            self.assertEqual(channel.code, 400, body)
+
     @patch("synapse.rest.admin.watcha_support.MAX_ATTACHMENT_SIZE", 10)
     def test_refuses_bad_attachments(self) -> None:
         png = base64.b64encode(b"x").decode()
