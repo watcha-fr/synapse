@@ -8,7 +8,10 @@ la console ne parle qu'à Synapse, qui vérifie que la personne administre le
 serveur.
 """
 
+import base64
+import binascii
 import logging
+from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
 from synapse.api.errors import Codes, HttpResponseException, NotFoundError, SynapseError
@@ -35,10 +38,29 @@ TICKET_FIELDS = (
 MAX_TITLE = 200
 MAX_BODY = 10000
 STATES = ("open", "closed")
+MAX_ATTACHMENTS = 5
+MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024
+MAX_ATTACHMENTS_SIZE = 20 * 1024 * 1024
+ATTACHMENT_TYPES = (
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "application/pdf",
+    "text/plain",
+)
 
 
 def _ticket(ticket: JsonDict) -> JsonDict:
     return {field: ticket.get(field) for field in TICKET_FIELDS}
+
+
+def _mime_type(attachment: JsonDict) -> str:
+    preferences = attachment.get("preferences") or {}
+    mime_type = (
+        preferences.get("Content-Type") or preferences.get("Mime-Type") or ""
+    ).split(";")[0].strip().lower()
+    return mime_type if mime_type in ATTACHMENT_TYPES else "application/octet-stream"
 
 
 def _article(article: JsonDict) -> JsonDict:
@@ -50,7 +72,12 @@ def _article(article: JsonDict) -> JsonDict:
         "content_type": article.get("content_type") or "text/plain",
         "created_at": article.get("created_at"),
         "attachments": [
-            {"filename": a.get("filename"), "size": a.get("size")}
+            {
+                "id": a.get("id"),
+                "filename": a.get("filename"),
+                "size": a.get("size"),
+                "mime_type": _mime_type(a),
+            }
             for a in article.get("attachments") or []
         ],
     }
@@ -63,6 +90,42 @@ def _text(body: JsonDict, key: str, limit: int) -> str:
     if len(value) > limit:
         raise SynapseError(400, f"'{key}' is too long", Codes.TOO_LARGE)
     return value.strip()
+
+
+def _attachments(body: JsonDict) -> list[JsonDict]:
+    """Pièces jointes envoyées par la console : [{"filename", "mime_type", "data" (base64)}]."""
+    attachments = body.get("attachments") or []
+    if not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS:
+        raise SynapseError(
+            400, f"At most {MAX_ATTACHMENTS} attachments", Codes.INVALID_PARAM
+        )
+    total = 0
+    result = []
+    for attachment in attachments:
+        if not isinstance(attachment, dict):
+            raise SynapseError(400, "Invalid attachment", Codes.INVALID_PARAM)
+        filename = attachment.get("filename")
+        mime_type = attachment.get("mime_type")
+        data = attachment.get("data")
+        if (
+            not isinstance(filename, str)
+            or not filename.strip()
+            or len(filename) > 200
+            or mime_type not in ATTACHMENT_TYPES
+            or not isinstance(data, str)
+        ):
+            raise SynapseError(400, "Invalid attachment", Codes.INVALID_PARAM)
+        try:
+            size = len(base64.b64decode(data, validate=True))
+        except (binascii.Error, ValueError):
+            raise SynapseError(400, "Invalid attachment data", Codes.INVALID_PARAM)
+        total += size
+        if size > MAX_ATTACHMENT_SIZE or total > MAX_ATTACHMENTS_SIZE:
+            raise SynapseError(400, "Attachment too large", Codes.TOO_LARGE)
+        result.append(
+            {"filename": filename.strip(), "data": data, "mime-type": mime_type}
+        )
+    return result
 
 
 class _ZammadServlet(RestServlet):
@@ -140,6 +203,7 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
         body = parse_json_object_from_request(request)
         title = _text(body, "title", MAX_TITLE)
         text = _text(body, "body", MAX_BODY)
+        attachments = _attachments(body)
         ticket = await self._call(
             "POST",
             "/tickets",
@@ -152,6 +216,7 @@ class WatchaSupportTicketsServlet(_ZammadServlet):
                     "content_type": "text/plain",
                     "type": "web",
                     "internal": False,
+                    "attachments": attachments,
                 },
             },
         )
@@ -208,7 +273,9 @@ class WatchaSupportTicketArticlesServlet(_ZammadServlet):
         self, request: SynapseRequest, ticket_id: str
     ) -> tuple[int, JsonDict]:
         await self._check(request)
-        text = _text(parse_json_object_from_request(request), "body", MAX_BODY)
+        body = parse_json_object_from_request(request)
+        text = _text(body, "body", MAX_BODY)
+        attachments = _attachments(body)
         ticket = await self._get_ticket(ticket_id)
         article = await self._call(
             "POST",
@@ -219,11 +286,71 @@ class WatchaSupportTicketArticlesServlet(_ZammadServlet):
                 "content_type": "text/plain",
                 "type": "web",
                 "internal": False,
+                "attachments": attachments,
             },
         )
         if ticket.get("state") in ("closed", "pending close"):
             await self._set_state(ticket_id, "open")
         return 200, {"id": article.get("id")}
+
+
+class WatchaSupportAttachmentServlet(_ZammadServlet):
+    """
+    GET /_synapse/admin/v1/watcha_support_tickets/<id>/attachments/<article>/<attachment>
+    -> {"filename", "mime_type", "data" (base64)}
+
+    Seulement une pièce jointe d'un message public de ce ticket.
+    """
+
+    PATTERNS = admin_patterns(
+        "/watcha_support_tickets/(?P<ticket_id>[0-9]+)/attachments/"
+        "(?P<article_id>[0-9]+)/(?P<attachment_id>[0-9]+)$"
+    )
+
+    async def on_GET(
+        self,
+        request: SynapseRequest,
+        ticket_id: str,
+        article_id: str,
+        attachment_id: str,
+    ) -> tuple[int, JsonDict]:
+        await self._check(request)
+        articles = await self._call(
+            "GET", f"/ticket_articles/by_ticket/{ticket_id}", args={"expand": "true"}
+        )
+        attachment = next(
+            (
+                a
+                for article in articles or []
+                if str(article.get("id")) == article_id and not article.get("internal")
+                for a in article.get("attachments") or []
+                if str(a.get("id")) == attachment_id
+            ),
+            None,
+        )
+        if attachment is None:
+            raise NotFoundError("Unknown attachment")
+
+        output = BytesIO()
+        uri = f"{self.url}/api/v1/ticket_attachment/{ticket_id}/{article_id}/{attachment_id}"
+        try:
+            await self.http_client.get_file(
+                uri,
+                output,
+                max_size=MAX_ATTACHMENT_SIZE,
+                headers={b"Authorization": [f"Token token={self.token}".encode()]},
+            )
+        except SynapseError as e:
+            logger.warning("Zammad attachment not fetched: %s", e.msg)
+            raise SynapseError(502, "Zammad refused the request", e.errcode)
+        except Exception as e:
+            logger.warning("Zammad attachment not fetched: %s", e)
+            raise SynapseError(502, "Zammad is unreachable", Codes.UNKNOWN)
+        return 200, {
+            "filename": attachment.get("filename"),
+            "mime_type": _mime_type(attachment),
+            "data": base64.b64encode(output.getvalue()).decode("ascii"),
+        }
 
 
 # +watcha

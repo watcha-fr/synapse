@@ -1,4 +1,5 @@
 # watcha+
+import base64
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -52,7 +53,20 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
                     "from": "Jeanne",
                     "body": "<p>R</p>",
                     "content_type": "text/html",
-                    "attachments": [{"filename": "a.png", "size": "12", "id": 5}],
+                    "attachments": [
+                        {
+                            "filename": "a.png",
+                            "size": "12",
+                            "id": 5,
+                            "preferences": {"Content-Type": "image/png"},
+                        },
+                        {
+                            "filename": "page.html",
+                            "size": "3",
+                            "id": 6,
+                            "preferences": {"Content-Type": "text/html"},
+                        },
+                    ],
                 },
             ]
         raise HttpResponseException(403, "Forbidden", b"")
@@ -116,7 +130,16 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         self.assertIsNone(articles[0]["from"])
         self.assertEqual(articles[1]["from"], "Jeanne")
         self.assertEqual(
-            articles[1]["attachments"], [{"filename": "a.png", "size": "12"}]
+            articles[1]["attachments"],
+            [
+                {"id": 5, "filename": "a.png", "size": "12", "mime_type": "image/png"},
+                {
+                    "id": 6,
+                    "filename": "page.html",
+                    "size": "3",
+                    "mime_type": "application/octet-stream",
+                },
+            ],
         )
 
     def test_unknown_ticket_is_not_found(self) -> None:
@@ -163,6 +186,73 @@ class SupportTicketsTestCase(unittest.HomeserverTestCase):
         self.http.get_json.side_effect = HttpResponseException(401, "Unauthorized", b"")
         channel = self.make_request("GET", URL, access_token=self.admin_tok)
         self.assertEqual(channel.code, 502)
+
+    def test_sends_attachments(self) -> None:
+        png = base64.b64encode(b"\x89PNG fake").decode()
+        attachment = {"filename": " capture.png ", "mime_type": "image/png", "data": png}
+        channel = self.make_request(
+            "POST",
+            URL,
+            {"title": "t", "body": "b", "attachments": [attachment]},
+            access_token=self.admin_tok,
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
+        self.assertEqual(
+            sent["article"]["attachments"],
+            [{"filename": "capture.png", "data": png, "mime-type": "image/png"}],
+        )
+        channel = self.make_request(
+            "POST",
+            URL + "/7/articles",
+            {"body": "b", "attachments": [attachment]},
+            access_token=self.admin_tok,
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        sent = self.http.post_json_get_json.call_args.kwargs["post_json"]
+        self.assertEqual(sent["attachments"][0]["mime-type"], "image/png")
+
+    def test_refuses_bad_attachments(self) -> None:
+        png = base64.b64encode(b"x").decode()
+        big = base64.b64encode(b"x" * (10 * 1024 * 1024 + 1)).decode()
+        for attachments in (
+            [{"filename": "a.html", "mime_type": "text/html", "data": png}],
+            [{"filename": "a.png", "mime_type": "image/png", "data": "not base64!"}],
+            [{"filename": "", "mime_type": "image/png", "data": png}],
+            [{"filename": "a.png", "mime_type": "image/png", "data": png}] * 6,
+            [{"filename": "a.png", "mime_type": "image/png", "data": big}],
+            "a.png",
+        ):
+            channel = self.make_request(
+                "POST",
+                URL,
+                {"title": "t", "body": "b", "attachments": attachments},
+                access_token=self.admin_tok,
+            )
+            self.assertEqual(channel.code, 400)
+        self.http.post_json_get_json.assert_not_called()
+
+    def test_reads_a_public_attachment_only(self) -> None:
+        async def get_file(uri: str, output: Any, max_size: int, headers: dict) -> Any:
+            assert uri == f"{ZAMMAD}/api/v1/ticket_attachment/7/3/5", uri
+            output.write(b"\x89PNG")
+            return 4, {}, uri, 200
+
+        self.http.get_file = AsyncMock(side_effect=get_file)
+        channel = self.make_request(
+            "GET", URL + "/7/attachments/3/5", access_token=self.admin_tok
+        )
+        self.assertEqual(channel.code, 200, channel.json_body)
+        self.assertEqual(channel.json_body["mime_type"], "image/png")
+        self.assertEqual(base64.b64decode(channel.json_body["data"]), b"\x89PNG")
+        for path in ("/7/attachments/2/5", "/7/attachments/3/9", "/8/attachments/3/5"):
+            channel = self.make_request("GET", URL + path, access_token=self.admin_tok)
+            self.assertEqual(channel.code, 404, path)
+        channel = self.make_request(
+            "GET", URL + "/7/attachments/3/5", access_token=self.user_tok
+        )
+        self.assertEqual(channel.code, 403)
+        self.assertEqual(self.http.get_file.call_count, 1)
 
 
 class SupportNotConfiguredTestCase(unittest.HomeserverTestCase):
