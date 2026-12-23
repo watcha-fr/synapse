@@ -179,6 +179,16 @@ class AdminLastSeenKeptTestCase(unittest.HomeserverTestCase):
             )
         )
         self._forget_connections(self.admin)
+        gone = self.register_user("gone", "pass")
+        self.get_success(
+            self.store.db_pool.simple_insert(
+                "user_daily_visits",
+                {"user_id": gone, "device_id": "D", "timestamp": 43},
+            )
+        )
+        self.get_success(
+            self.store.db_pool.simple_insert("erased_users", {"user_id": gone})
+        )
         self.get_success(
             self.store.db_pool.simple_insert(
                 "background_updates",
@@ -193,3 +203,20 @@ class AdminLastSeenKeptTestCase(unittest.HomeserverTestCase):
 
         self.assertTrue(before <= self._last_seen(self.user) <= joined)
         self.assertEqual(42, self._last_seen(self.admin))
+        self.assertIsNone(self._last_seen(gone))
+
+    def test_erased_account_keeps_no_last_seen(self):
+        self.get_success(
+            self.store.insert_client_ip(
+                self.user, self.user_tok, "127.0.0.1", "test", "DEVICE"
+            )
+        )
+        self.reactor.advance(10)
+        self.get_success(self.store.mark_user_erased(self.user))
+
+        rows = self.get_success(
+            self.store.db_pool.simple_select_list(
+                "watcha_user_last_seen", {"user_id": self.user}, ("last_seen_ts",)
+            )
+        )
+        self.assertEqual([], rows)
